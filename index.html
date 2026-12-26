@@ -5,30 +5,35 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
 <meta name="theme-color" content="#0b1d2e">
 <meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
 <title>Battleship</title>
 <style>
   :root {
     --bg: #0b1d2e;
     --panel: #12304a;
     --water: #1d4f75;
-    --ship: #8fa3b5;
-    --ship-edge: #5d7387;
     --hit: #ff5a4e;
     --miss: #cfe3f2;
     --sunk: #7a1f1a;
     --text: #e8f1f8;
     --muted: #8fb0c9;
     --accent: #ffc94d;
-    --p1: #ffc94d;
-    --p2: #5fd3a6;
-    /* big board fills the width of a phone/tablet held upright */
+    --c0: #ffc94d; --c1: #5fd3a6; --c2: #ff8fb1; --c3: #7cc4ff;
+    /* portrait: the firing board fills the width */
     --cell: min(calc((100vw - 44px) / 11), calc((100dvh - 330px) / 11), 52px);
     --mini: min(calc(var(--cell) * 0.52), 26px);
+    --mc: 20px;   /* multi-player board cell, set by script */
+  }
+  @media (orientation: landscape) {
+    :root {
+      --cell: min(calc((100dvh - 150px) / 11), calc((62vw - 40px) / 11), 52px);
+      --mini: min(calc(var(--cell) * 0.72), calc((34vw - 30px) / 11), 34px);
+    }
   }
   * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
-  html, body { margin: 0; height: 100%; }
+  html, body { margin: 0; min-height: 100%; }
   body {
-    background: radial-gradient(circle at 50% 0%, #163a58 0%, var(--bg) 65%);
+    background: radial-gradient(circle at 50% 0%, #163a58 0%, var(--bg) 65%) fixed;
     color: var(--text);
     font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
     display: flex; flex-direction: column; align-items: center;
@@ -37,55 +42,69 @@
   }
   .screen { display: none; width: 100%; max-width: 640px; flex-direction: column; align-items: center; }
   .screen.active { display: flex; }
+  #battle, #setup, #multi { max-width: 1400px; }
 
   h1 { margin: 6px 0 0; font-size: 2rem; letter-spacing: .2em; }
-  .sub { color: var(--muted); margin: 4px 0 18px; font-size: .9rem; text-align: center; }
+  .sub { color: var(--muted); margin: 4px 0 16px; font-size: .9rem; text-align: center; }
+
+  /* ---------- fullscreen button ---------- */
+  #fsBtn { position: fixed; top: max(8px, env(safe-area-inset-top)); right: max(8px, env(safe-area-inset-right));
+    z-index: 30; width: 40px; height: 40px; padding: 0; border-radius: 10px; font-size: 1.25rem;
+    background: rgba(42, 85, 122, .9); color: var(--text); display: flex; align-items: center; justify-content: center; }
 
   /* ---------- menu ---------- */
   .menu-card { width: 100%; background: var(--panel); border-radius: 16px; padding: 16px; margin-bottom: 14px;
     box-shadow: 0 8px 24px rgba(0,0,0,.35); }
-  .menu-card h2 { margin: 0 0 4px; font-size: 1.15rem; }
-  .menu-card p { margin: 0 0 12px; color: var(--muted); font-size: .88rem; }
+  .menu-card h2 { margin: 0 0 10px; font-size: 1.1rem; }
+  .menu-card p { margin: 0 0 12px; color: var(--muted); font-size: .86rem; }
   .seg { display: flex; gap: 6px; margin-bottom: 12px; }
-  .seg button { flex: 1; background: #23496b; color: var(--text); font-weight: 600; }
+  .seg button { flex: 1; background: #23496b; color: var(--text); font-weight: 600; padding: 11px 4px; font-size: .9rem; }
   .seg button.on { background: var(--accent); color: #1b1b1b; }
   input[type=text] { width: 100%; background: #0f2a41; border: 1px solid #2a557a; color: var(--text);
     border-radius: 10px; padding: 11px 12px; font-size: 1rem; margin-bottom: 8px; }
+  .name-row { display: flex; align-items: center; gap: 8px; }
+  .name-row .dot { width: 12px; height: 12px; border-radius: 50%; flex: none; margin-bottom: 8px; }
+  table.lb { width: 100%; border-collapse: collapse; font-size: .9rem; }
+  .lb th { text-align: left; color: var(--muted); font-weight: 600; padding: 4px 6px; font-size: .78rem; }
+  .lb td { padding: 7px 6px; border-top: 1px solid #23496b; }
+  .lb td.n, .lb th.n { text-align: right; }
+  .lb tr.me td { color: var(--accent); font-weight: 700; }
+  .lb-empty { color: var(--muted); font-size: .86rem; }
+  .link-btn { background: none; color: var(--muted); padding: 6px 0 0; font-weight: 500; font-size: .8rem; text-decoration: underline; }
 
   button { background: var(--accent); color: #1b1b1b; border: 0; border-radius: 12px;
-    padding: 13px 16px; font-weight: 700; font-size: 1rem; cursor: pointer; }
+    padding: 13px 16px; font-weight: 700; font-size: 1rem; cursor: pointer; font-family: inherit; }
   button.secondary { background: #2a557a; color: var(--text); }
   button.wide { width: 100%; }
   button:disabled { opacity: .4; }
 
   /* ---------- top bar ---------- */
-  .topbar { width: 100%; display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 6px; }
-  .topbar .who { font-weight: 800; font-size: 1.05rem; }
+  .topbar { width: 100%; display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    margin-bottom: 6px; padding-right: 48px; }
+  .topbar .who { font-weight: 800; font-size: 1.05rem; text-align: center; flex: 1; }
   .topbar button { padding: 7px 12px; font-size: .85rem; }
-  #status, #setupStatus { width: 100%; min-height: 2.6em; text-align: center; font-size: 1rem; margin: 2px 0 8px; }
-  #status b, #setupStatus b { color: var(--accent); }
+  .status { width: 100%; min-height: 2.6em; text-align: center; font-size: 1rem; margin: 2px 0 8px; }
+  .status b { color: var(--accent); }
 
   /* ---------- boards ---------- */
   .board-wrap { background: var(--panel); padding: 8px 8px 10px; border-radius: 14px;
     box-shadow: 0 8px 24px rgba(0,0,0,.35); }
-  .board-title { display: flex; justify-content: space-between; margin: 0 4px 6px; font-weight: 600; font-size: .92rem; }
-  .board-title span { color: var(--muted); font-weight: 400; }
-  .grid { display: grid; gap: 2px; user-select: none; -webkit-user-select: none; }
+  .board-title { display: flex; justify-content: space-between; gap: 6px; margin: 0 4px 6px; font-weight: 600; font-size: .92rem; }
+  .board-title span.dim { color: var(--muted); font-weight: 400; }
+  .grid { display: grid; gap: 2px; user-select: none; -webkit-user-select: none; position: relative; }
   .grid.big { grid-template-columns: repeat(11, var(--cell)); }
   .grid.small { grid-template-columns: repeat(11, var(--mini)); gap: 1px; }
-  .label { display: flex; align-items: center; justify-content: center; color: var(--muted); }
+  .grid.multi { grid-template-columns: repeat(11, var(--mc)); gap: 1px; }
+  .label { display: flex; align-items: center; justify-content: center; color: var(--muted); z-index: 2; }
   .big .label { height: var(--cell); font-size: .72rem; }
   .small .label { height: var(--mini); font-size: .5rem; }
-  .cell { background: var(--water); border-radius: 4px; position: relative; }
+  .multi .label { height: var(--mc); font-size: calc(var(--mc) * .38); }
+  .cell { background: var(--water); border-radius: 4px; position: relative; z-index: 2; }
   .big .cell { width: var(--cell); height: var(--cell); }
   .small .cell { width: var(--mini); height: var(--mini); border-radius: 2px; }
-  .target.armed .cell.open { cursor: pointer; }
-  .target.armed .cell.open:active { background: #2f78ad; }
-  /* ship artwork sits under the cells; cells over a visible ship are see-through */
-  .grid { position: relative; }
-  .shipart { pointer-events: none; z-index: 1; display: block; width: 100%; height: 100%; }
-  .shipart.sunk { filter: grayscale(.5) brightness(.5) sepia(.7) hue-rotate(-25deg) saturate(2.2); }
-  .cell, .label { z-index: 2; }
+  .multi .cell { width: var(--mc); height: var(--mc); border-radius: 3px; }
+  .armed .cell.open { cursor: pointer; }
+  .armed .cell.open:active { background: #2f78ad; }
   .cell.ship { background: transparent; }
   .cell.ship.hit { background: rgba(255, 70, 55, .45); }
   .cell.ship.sunk { background: rgba(60, 10, 8, .25); }
@@ -93,12 +112,16 @@
   .cell.preview.bad { background: #b8473f; }
   .cell.miss::after { content: ""; position: absolute; inset: 36%; border-radius: 50%; background: var(--miss); opacity: .85; }
   .cell.hit { background: var(--hit); }
-  .big .cell.hit::after { content: "✕"; position: absolute; inset: 0; display: flex; align-items: center;
-    justify-content: center; color: #fff; font-weight: 800; font-size: calc(var(--cell) * .55); }
+  .big .cell.hit::after, .multi .cell.hit::after { content: "✕"; position: absolute; inset: 0; display: flex; align-items: center;
+    justify-content: center; color: #fff; font-weight: 800; }
+  .big .cell.hit::after { font-size: calc(var(--cell) * .55); }
+  .multi .cell.hit::after { font-size: calc(var(--mc) * .6); }
   .cell.sunk:not(.ship) { background: var(--sunk); }
   .cell.last { outline: 2px solid var(--accent); outline-offset: -2px; }
   .cell.flash { animation: flash .45s; }
   @keyframes flash { 0% { transform: scale(1.3); } 100% { transform: scale(1); } }
+  .shipart { pointer-events: none; z-index: 1; display: block; width: 100%; height: 100%; }
+  .shipart.sunk { filter: grayscale(.5) brightness(.5) sepia(.7) hue-rotate(-25deg) saturate(2.2); }
 
   .fleet { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 8px; justify-content: center; }
   .chip { font-size: .72rem; padding: 3px 8px; border-radius: 99px; background: #23496b; }
@@ -107,26 +130,45 @@
 
   .row { display: flex; gap: 8px; width: 100%; margin-top: 10px; }
   .row button { flex: 1; }
-  .mine-row { display: flex; gap: 10px; align-items: flex-start; margin-top: 10px; width: 100%; justify-content: center; }
-  .mine-info { font-size: .85rem; color: var(--muted); max-width: 40%; }
+
+  /* ---------- setup + battle layouts ---------- */
+  .setup-main, .battle-main { display: flex; flex-direction: column; align-items: center; width: 100%; }
+  .setup-controls { width: 100%; max-width: 640px; }
+  .mine-row { display: flex; gap: 10px; align-items: flex-start; margin-top: 10px; justify-content: center; }
+  .mine-info { font-size: .85rem; color: var(--muted); max-width: 140px; }
   .mine-info b { color: var(--text); }
+  @media (orientation: landscape) {
+    .setup-main, .battle-main { flex-direction: row; align-items: flex-start; justify-content: center; gap: 14px; }
+    .setup-controls { width: 260px; }
+    .setup-controls .row:first-child { margin-top: 0; }
+    .mine-row { flex-direction: column; margin-top: 0; }
+    .mine-info { max-width: none; }
+    .battle-side { display: flex; flex-direction: column; gap: 10px; }
+  }
+
+  /* ---------- 3-4 players ---------- */
+  #multiBoards { display: flex; flex-wrap: wrap; gap: 10px; justify-content: center; }
+  .mboard { transition: opacity .2s, box-shadow .2s; border: 2px solid transparent; }
+  .mboard.self { opacity: .55; }
+  .mboard.out { opacity: .35; }
+  .mboard.armed { border-color: rgba(255, 201, 77, .5); }
+  .mboard .board-title { font-size: .85rem; }
+  .tag { font-size: .7rem; padding: 1px 7px; border-radius: 99px; background: #23496b; font-weight: 600; white-space: nowrap; }
+  .turn-banner { font-weight: 800; font-size: 1.15rem; }
 
   /* ---------- pass-the-device curtain ---------- */
-  #curtain { position: fixed; inset: 0; background: #07131f; display: none; z-index: 10;
+  #curtain { position: fixed; inset: 0; background: #07131f; display: none; z-index: 25;
     flex-direction: column; align-items: center; justify-content: center; padding: 24px; text-align: center; }
   #curtain.show { display: flex; }
   #curtain .big-name { font-size: 2.1rem; font-weight: 800; margin: 8px 0 6px; }
-  #curtain p { color: var(--muted); max-width: 320px; margin: 0 0 26px; }
+  #curtain p { color: var(--muted); max-width: 340px; margin: 0 0 26px; }
   #curtain .icon { font-size: 3rem; }
-
-  .stats { color: var(--muted); font-size: .85rem; margin-top: 12px; text-align: center; }
-  @media (orientation: landscape) and (max-height: 520px) {
-    .rotate-hint { display: block !important; }
-  }
-  .rotate-hint { display: none; color: var(--accent); font-size: .85rem; margin-bottom: 6px; }
+  .stats { color: var(--muted); font-size: .85rem; margin-top: 4px; text-align: center; }
 </style>
 </head>
 <body>
+
+<button id="fsBtn" title="Full screen" aria-label="Full screen">⛶</button>
 
 <!-- ================= MENU ================= -->
 <section class="screen active" id="menu">
@@ -134,82 +176,101 @@
   <p class="sub">Sink the enemy fleet before they sink yours</p>
 
   <div class="menu-card">
-    <h2>🤖 Play vs Computer</h2>
-    <p>You against the computer's fleet.</p>
-    <div class="seg" id="diffSeg">
-      <button data-v="easy">Easy</button>
-      <button data-v="normal" class="on">Normal</button>
-      <button data-v="hard">Hard</button>
+    <h2>Game mode</h2>
+    <div class="seg" id="modeSeg">
+      <button data-v="cpu" class="on">🤖 vs CPU</button>
+      <button data-v="2">2 Players</button>
+      <button data-v="3">3 Players</button>
+      <button data-v="4">4 Players</button>
     </div>
-    <button class="wide" id="playCpu">Start</button>
+    <div id="cpuOpts">
+      <div class="seg" id="diffSeg">
+        <button data-v="easy">Easy</button>
+        <button data-v="normal" class="on">Normal</button>
+        <button data-v="hard">Hard</button>
+      </div>
+    </div>
+    <p id="modeHelp"></p>
+    <div id="nameInputs"></div>
+    <button class="wide" id="startBtn">Start</button>
   </div>
 
   <div class="menu-card">
-    <h2>👥 2 Players</h2>
-    <p>Pass the phone or tablet between turns. The screen hides your fleet while you hand it over.</p>
-    <input type="text" id="name1" maxlength="14" placeholder="Player 1 name">
-    <input type="text" id="name2" maxlength="14" placeholder="Player 2 name">
-    <button class="wide" id="play2p">Start</button>
+    <h2>🏆 Leaderboard</h2>
+    <div id="leaderboard"></div>
+    <button class="link-btn" id="resetLb">Reset scores</button>
   </div>
-  <div class="stats" id="stats"></div>
 </section>
 
 <!-- ================= SETUP ================= -->
 <section class="screen" id="setup">
-  <div class="rotate-hint">Best played with the device upright.</div>
   <div class="topbar">
     <button class="secondary" data-quit>✕ Menu</button>
     <div class="who" id="setupWho"></div>
-    <span style="width:64px"></span>
   </div>
-  <div id="setupStatus"></div>
-  <div class="board-wrap">
-    <div class="board-title">Your fleet <span>tap a cell to position</span></div>
-    <div class="grid big" id="setupGrid"></div>
-    <div class="fleet" id="setupFleet"></div>
-  </div>
-  <div class="row">
-    <button class="secondary" id="rotateBtn">↻ Rotate</button>
-    <button id="placeBtn" disabled>Place ship</button>
-  </div>
-  <div class="row">
-    <button class="secondary" id="randomBtn">🎲 Random</button>
-    <button class="secondary" id="clearBtn">Clear</button>
-  </div>
-  <div class="row">
-    <button class="wide" id="readyBtn" disabled>Fleet ready</button>
+  <div class="status" id="setupStatus"></div>
+  <div class="setup-main">
+    <div class="board-wrap">
+      <div class="board-title">Your fleet <span class="dim">tap a cell to position</span></div>
+      <div class="grid big" id="setupGrid"></div>
+      <div class="fleet" id="setupFleet"></div>
+    </div>
+    <div class="setup-controls">
+      <div class="row">
+        <button class="secondary" id="rotateBtn">↻ Rotate</button>
+        <button id="placeBtn" disabled>Place ship</button>
+      </div>
+      <div class="row">
+        <button class="secondary" id="randomBtn">🎲 Random</button>
+        <button class="secondary" id="clearBtn">Clear</button>
+      </div>
+      <div class="row">
+        <button class="wide" id="readyBtn" disabled>Fleet ready</button>
+      </div>
+    </div>
   </div>
 </section>
 
-<!-- ================= BATTLE ================= -->
+<!-- ================= BATTLE (vs CPU / 2 players) ================= -->
 <section class="screen" id="battle">
-  <div class="rotate-hint">Best played with the device upright.</div>
   <div class="topbar">
     <button class="secondary" data-quit>✕ Menu</button>
     <div class="who" id="battleWho"></div>
-    <span style="width:64px"></span>
   </div>
-  <div id="status"></div>
-  <div class="board-wrap">
-    <div class="board-title"><span id="targetTitle">Enemy waters</span><span id="targetLeft"></span></div>
-    <div class="grid big target" id="targetGrid"></div>
-  </div>
-  <div class="mine-row">
+  <div class="status" id="status"></div>
+  <div class="battle-main">
     <div class="board-wrap">
-      <div class="board-title" style="font-size:.75rem">Your fleet</div>
-      <div class="grid small" id="mineGrid"></div>
+      <div class="board-title"><span id="targetTitle">Enemy waters</span><span class="dim" id="targetLeft"></span></div>
+      <div class="grid big" id="targetGrid"></div>
     </div>
-    <div class="mine-info" id="mineInfo"></div>
-  </div>
-  <div class="row" id="passRow" style="display:none">
-    <button class="wide" id="passBtn">Pass device</button>
-  </div>
-  <div class="row" id="overRow" style="display:none">
-    <button class="wide" id="againBtn">Play again</button>
+    <div class="battle-side">
+      <div class="mine-row">
+        <div class="board-wrap">
+          <div class="board-title" style="font-size:.78rem">Your fleet</div>
+          <div class="grid small" id="mineGrid"></div>
+        </div>
+        <div class="mine-info" id="mineInfo"></div>
+      </div>
+      <div class="row" id="passRow" style="display:none"><button class="wide" id="passBtn">Pass device</button></div>
+      <div class="row" id="overRow" style="display:none"><button class="wide" id="againBtn">Play again</button></div>
+    </div>
   </div>
 </section>
 
-<!-- ================= CURTAIN (2 players) ================= -->
+<!-- ================= BATTLE (3-4 players) ================= -->
+<section class="screen" id="multi">
+  <div class="topbar">
+    <button class="secondary" data-quit>✕ Menu</button>
+    <div class="who turn-banner" id="multiWho"></div>
+  </div>
+  <div class="status" id="multiStatus"></div>
+  <div id="multiBoards"></div>
+  <div class="row" id="multiOverRow" style="display:none; max-width:640px">
+    <button class="wide" id="multiAgainBtn">Play again</button>
+  </div>
+</section>
+
+<!-- ================= CURTAIN ================= -->
 <div id="curtain">
   <div class="icon">📱</div>
   <div class="big-name" id="curtainName"></div>
@@ -228,14 +289,30 @@
     { name: "Submarine", size: 3 },
     { name: "Destroyer", size: 2 },
   ];
+  const COLORS = ["var(--c0)", "var(--c1)", "var(--c2)", "var(--c3)"];
   const $ = id => document.getElementById(id);
+  const store = {
+    get(k, d) { try { const v = JSON.parse(localStorage.getItem(k)); return v ?? d; } catch { return d; } },
+    set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} },
+  };
 
-  // ---------- game state ----------
+  // G = { mode:'cpu'|'2p'|'multi', diff, players:[{name, board}], turn, phase, ai, alive:[bool] }
   let G = null;
-  // G = { mode:'cpu'|'2p', diff, players:[P,P], turn:0|1, setupFor:0|1, phase, ai }
-  // P = { name, board }
 
-  // ---------- board model ----------
+  // ================= FULL SCREEN =================
+  const fsEl = document.documentElement;
+  const canFs = !!(fsEl.requestFullscreen || fsEl.webkitRequestFullscreen);
+  const isFs = () => !!(document.fullscreenElement || document.webkitFullscreenElement);
+  if (!canFs) $("fsBtn").style.display = "none";    // e.g. iPhone Safari: use "Add to Home Screen" instead
+  $("fsBtn").onclick = () => {
+    if (isFs()) (document.exitFullscreen || document.webkitExitFullscreen).call(document);
+    else (fsEl.requestFullscreen || fsEl.webkitRequestFullscreen).call(fsEl);
+  };
+  const fsChanged = () => { $("fsBtn").textContent = isFs() ? "✕" : "⛶"; setTimeout(onResize, 150); };
+  document.addEventListener("fullscreenchange", fsChanged);
+  document.addEventListener("webkitfullscreenchange", fsChanged);
+
+  // ================= BOARD MODEL =================
   function newBoard() {
     return {
       ships: [],
@@ -274,9 +351,9 @@
   }
   const shipsLeft = b => b.ships.filter(s => s.hits < s.size).length;
   const coord = (r, c) => `${LETTERS[r]}${c + 1}`;
-  const other = i => 1 - i;
+  const plural = (n, w) => `${n} ${w}${n === 1 ? "" : "s"}`;
 
-  // ---------- grid building ----------
+  // ================= GRID RENDERING =================
   function buildGrid(el, onTap) {
     el.innerHTML = "";
     const at = (d, row, col) => { d.style.gridRow = row; d.style.gridColumn = col; return d; };
@@ -296,7 +373,7 @@
   const cellEl = (grid, r, c) => grid.querySelector(`.cell[data-r="${r}"][data-c="${c}"]`);
   function flash(grid, r, c) { const d = cellEl(grid, r, c); d.classList.remove("flash"); void d.offsetWidth; d.classList.add("flash"); }
 
-  // paint a board: showShips = your own fleet; otherwise only sunk ships (or all at the end) are drawn
+  // showShips = your own fleet; otherwise only sunk ships (or all with revealAll) are drawn
   function paint(grid, b, showShips, revealAll = false) {
     const visible = b.ships.map(sh => showShips || revealAll || sh.hits === sh.size);
     for (let r = 0; r < N; r++) for (let c = 0; c < N; c++) {
@@ -377,16 +454,12 @@
     const vb = horiz ? `0 0 ${W} ${H}` : `0 0 ${H} ${W}`;
     return `<svg viewBox="${vb}" preserveAspectRatio="none" xmlns="http://www.w3.org/2000/svg">${inner}</svg>`;
   }
-  function fleetChips(el, b, setupIndex = null) {
+  function fleetChips(el, setupIndex) {
     el.innerHTML = "";
     FLEET.forEach((f, i) => {
       const chip = document.createElement("span");
-      chip.className = "chip";
+      chip.className = "chip" + (i < setupIndex ? " done" : "") + (i === setupIndex ? " current" : "");
       chip.textContent = `${f.name} ${f.size}`;
-      if (setupIndex !== null) {
-        if (i < setupIndex) chip.classList.add("done");
-        if (i === setupIndex) chip.classList.add("current");
-      } else if (b.ships[i] && b.ships[i].hits === b.ships[i].size) chip.classList.add("done");
       el.appendChild(chip);
     });
   }
@@ -394,57 +467,126 @@
   function show(id) {
     document.querySelectorAll(".screen").forEach(s => s.classList.toggle("active", s.id === id));
     window.scrollTo(0, 0);
+    onResize();
   }
-  function curtain(name, text, btn, then) {
+  function curtain(name, color, text, btn, then) {
     $("curtainName").textContent = name;
+    $("curtainName").style.color = color || "";
     $("curtainText").textContent = text;
     $("curtainBtn").textContent = btn;
     $("curtainBtn").onclick = () => { $("curtain").classList.remove("show"); then(); };
     $("curtain").classList.add("show");
   }
 
+  // ================= LEADERBOARD (same name = same record) =================
+  const keyOf = n => n.trim().toLowerCase();
+  function loadLb() { return store.get("battleship-leaderboard", {}); }
+  function record(name, field) {
+    const lb = loadLb(), k = keyOf(name);
+    lb[k] = lb[k] || { name: name.trim(), wins: 0, games: 0, cpuWins: 0, cpuGames: 0 };
+    lb[k].name = name.trim();
+    lb[k][field]++;
+    store.set("battleship-leaderboard", lb);
+  }
+  function renderLb(highlight = []) {
+    const rows = Object.values(loadLb())
+      .sort((a, b) => b.wins - a.wins || b.cpuWins - a.cpuWins || a.games - b.games || a.name.localeCompare(b.name));
+    const el = $("leaderboard");
+    if (!rows.length) { el.innerHTML = `<div class="lb-empty">No games yet. Same name = same score, so use your usual name.</div>`; return; }
+    const hl = highlight.map(keyOf);
+    el.innerHTML = `<table class="lb"><tr><th>#</th><th>Player</th><th class="n">Wins</th><th class="n">Games</th><th class="n">vs CPU</th></tr>` +
+      rows.slice(0, 12).map((p, i) => `<tr class="${hl.includes(keyOf(p.name)) ? "me" : ""}"><td>${i + 1}</td><td>${escapeHtml(p.name)}</td>` +
+        `<td class="n">${p.wins}</td><td class="n">${p.games}</td><td class="n">${p.cpuWins}/${p.cpuGames}</td></tr>`).join("") + `</table>`;
+  }
+  const escapeHtml = s => s.replace(/[&<>"]/g, ch => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[ch]));
+  $("resetLb").onclick = () => { if (confirm("Reset all scores?")) { store.set("battleship-leaderboard", {}); renderLb(); } };
+
   // ================= MENU =================
-  let difficulty = "normal";
-  document.querySelectorAll("#diffSeg button").forEach(b => b.onclick = () => {
-    difficulty = b.dataset.v;
-    document.querySelectorAll("#diffSeg button").forEach(x => x.classList.toggle("on", x === b));
-  });
-  $("playCpu").onclick = () => {
-    G = { mode: "cpu", diff: difficulty, turn: 0,
-          players: [{ name: "You", board: newBoard() }, { name: "Computer", board: newBoard() }] };
-    randomFleet(G.players[1].board);
-    startSetup(0);
-  };
-  $("play2p").onclick = () => {
-    const n1 = $("name1").value.trim() || "Player 1";
-    const n2 = $("name2").value.trim() || "Player 2";
-    G = { mode: "2p", turn: 0, players: [{ name: n1, board: newBoard() }, { name: n2, board: newBoard() }] };
-    curtain(n1, `${n1}, place your fleet. Keep the screen away from ${n2}.`, "Place my fleet", () => startSetup(0));
-  };
+  let mode = store.get("battleship-mode", "cpu");
+  let difficulty = store.get("battleship-diff", "normal");
+  const savedNames = store.get("battleship-names", ["", "", "", ""]);
+
+  function segPick(segId, value) {
+    document.querySelectorAll(`#${segId} button`).forEach(x => x.classList.toggle("on", x.dataset.v === value));
+  }
+  function renderMenu() {
+    segPick("modeSeg", mode);
+    segPick("diffSeg", difficulty);
+    $("cpuOpts").style.display = mode === "cpu" ? "block" : "none";
+    const count = mode === "cpu" ? 1 : +mode;
+    $("modeHelp").textContent = mode === "cpu" ? "You against the computer's fleet."
+      : mode === "2" ? "Pass the device between turns. A cover screen hides your fleet while you hand it over."
+      : `Each player places a fleet in secret. Then take turns: each turn, fire once at any opponent. Last fleet afloat wins.`;
+    const box = $("nameInputs");
+    box.innerHTML = "";
+    for (let i = 0; i < count; i++) {
+      const row = document.createElement("div");
+      row.className = "name-row";
+      row.innerHTML = `<span class="dot" style="background:${COLORS[i]}"></span>` +
+        `<input type="text" maxlength="14" placeholder="${count === 1 ? "Your name" : "Player " + (i + 1) + " name"}">`;
+      const inp = row.querySelector("input");
+      inp.value = savedNames[i] || "";
+      inp.addEventListener("input", () => { savedNames[i] = inp.value; store.set("battleship-names", savedNames); });
+      box.appendChild(row);
+    }
+  }
+  document.querySelectorAll("#modeSeg button").forEach(b => b.onclick = () => { mode = b.dataset.v; store.set("battleship-mode", mode); renderMenu(); });
+  document.querySelectorAll("#diffSeg button").forEach(b => b.onclick = () => { difficulty = b.dataset.v; store.set("battleship-diff", difficulty); renderMenu(); });
+
+  function playerNames(count) {
+    const names = [];
+    for (let i = 0; i < count; i++) {
+      let n = (savedNames[i] || "").trim() || (count === 1 ? "You" : `Player ${i + 1}`);
+      // two players with the same name in one game would share a score; keep them apart
+      let base = n, k = 2;
+      while (names.some(x => keyOf(x) === keyOf(n))) n = `${base} ${k++}`;
+      names.push(n);
+    }
+    return names;
+  }
+
+  $("startBtn").onclick = startGame;
+  function startGame() {
+    if (mode === "cpu") {
+      const [name] = playerNames(1);
+      G = { mode: "cpu", diff: difficulty, turn: 0,
+            players: [{ name, board: newBoard() }, { name: "Computer", board: newBoard() }] };
+      randomFleet(G.players[1].board);
+      return startSetup(0);
+    }
+    const names = playerNames(+mode);
+    G = { mode: mode === "2" ? "2p" : "multi", turn: 0, players: names.map(name => ({ name, board: newBoard() })) };
+    setupNext(0);
+  }
+  // multi-human setup: each player places their fleet behind the curtain
+  function setupNext(i) {
+    const p = G.players[i];
+    const prev = i > 0 ? `Pass the device to ${p.name}. ` : "";
+    curtain(p.name, COLORS[i], `${prev}${p.name}, place your fleet. Nobody else should look.`, "Place my fleet", () => startSetup(i));
+  }
   document.querySelectorAll("[data-quit]").forEach(b => b.onclick = () => {
     if (G && G.phase !== "over" && !confirm("Quit this game and go back to the menu?")) return;
-    G = null; showStats(); show("menu");
+    G = null; renderLb(); show("menu");
   });
 
   // ================= SETUP =================
-  let S = null;   // { idx, board, placeIndex, horizontal, origin:[r,c]|null }
+  let S = null;   // { idx, board, placeIndex, horizontal, origin }
   function startSetup(idx) {
     G.phase = "setup";
     S = { idx, board: G.players[idx].board, placeIndex: 0, horizontal: true, origin: null };
-    $("setupWho").textContent = G.mode === "2p" ? G.players[idx].name : "Place your fleet";
-    $("setupWho").style.color = G.mode === "2p" ? (idx === 0 ? "var(--p1)" : "var(--p2)") : "";
+    $("setupWho").textContent = G.mode === "cpu" ? "Place your fleet" : G.players[idx].name;
+    $("setupWho").style.color = G.mode === "cpu" ? "" : COLORS[idx];
     buildGrid($("setupGrid"), onSetupTap);
     show("setup");
     renderSetup();
   }
-  function currentShip() { return FLEET[S.placeIndex]; }
+  const currentShip = () => FLEET[S.placeIndex];
   function previewCells() {
     if (!S.origin || S.placeIndex >= FLEET.length) return null;
     return cellsFor(S.origin[0], S.origin[1], currentShip().size, S.horizontal);
   }
   function onSetupTap(r, c) {
     if (S.placeIndex >= FLEET.length) return;
-    // tapping the same cell again places the ship (quick double-tap flow)
     if (S.origin && S.origin[0] === r && S.origin[1] === c && canPlace(S.board, previewCells())) return placeCurrent();
     S.origin = [r, c];
     renderSetup();
@@ -467,7 +609,7 @@
         if (r < N && c < N) { const d = cellEl($("setupGrid"), r, c); d.classList.add("preview"); if (!ok) d.classList.add("bad"); }
       });
     }
-    fleetChips($("setupFleet"), S.board, S.placeIndex);
+    fleetChips($("setupFleet"), S.placeIndex);
     const done = S.placeIndex >= FLEET.length;
     $("placeBtn").disabled = !ok;
     $("rotateBtn").disabled = done;
@@ -489,20 +631,16 @@
     S.placeIndex = 0; S.origin = null; renderSetup();
   };
   $("readyBtn").onclick = () => {
-    if (G.mode === "cpu") {
-      G.ai = makeAI(G.diff);
-      return startBattle();
-    }
-    if (S.idx === 0) {
-      const p2 = G.players[1].name;
-      curtain(p2, `Pass the device to ${p2}. ${p2}, place your fleet in secret.`, "Place my fleet", () => startSetup(1));
-    } else {
-      const p1 = G.players[0].name;
-      curtain(p1, `Pass the device to ${p1}. ${p1} fires first.`, "Start my turn", startBattle);
-    }
+    if (G.mode === "cpu") { G.ai = makeAI(G.diff); return startBattle(); }
+    const next = S.idx + 1;
+    if (next < G.players.length) return setupNext(next);
+    const p1 = G.players[0];
+    if (G.mode === "2p") curtain(p1.name, COLORS[0], `Pass the device to ${p1.name}. ${p1.name} fires first.`, "Start my turn", startBattle);
+    else curtain("Battle stations!", "", `All fleets are placed. Put the device where everyone can see it. ${p1.name} fires first.`, "Start battle", startMulti);
   };
 
-  // ================= BATTLE =================
+  // ================= BATTLE: vs CPU / 2 players =================
+  const other = i => 1 - i;
   function startBattle() {
     G.phase = "aim";
     G.turn = 0;
@@ -512,42 +650,33 @@
     renderBattle(G.mode === "cpu" ? "Your turn. Tap the <b>enemy waters</b> to fire."
                                   : `<b>${G.players[0].name}</b>, tap the enemy waters to fire.`);
   }
-  // the board being shot at by the current player, and the current player's own board
-  const me = () => G.players[G.turn];
-  const opp = () => G.players[other(G.turn)];
-
   function renderBattle(msg) {
     const over = G.phase === "over";
-    // in cpu mode the screen always shows the human (player 0)
     const viewer = G.mode === "cpu" ? 0 : G.turn;
     const mine = G.players[viewer], foe = G.players[other(viewer)];
-    $("battleWho").textContent = G.mode === "cpu" ? "vs Computer" : mine.name;
-    $("battleWho").style.color = G.mode === "2p" ? (viewer === 0 ? "var(--p1)" : "var(--p2)") : "";
+    $("battleWho").textContent = G.mode === "cpu" ? `${mine.name} vs Computer` : mine.name;
+    $("battleWho").style.color = G.mode === "2p" ? COLORS[viewer] : "";
     $("targetTitle").textContent = G.mode === "cpu" ? "Enemy waters" : `${foe.name}'s waters`;
-    const left = shipsLeft(foe.board);
-    $("targetLeft").textContent = `${left} ship${left === 1 ? "" : "s"} left`;
+    $("targetLeft").textContent = `${plural(shipsLeft(foe.board), "ship")} left`;
     $("targetGrid").classList.toggle("armed", G.phase === "aim");
     paint($("targetGrid"), foe.board, false, over);
     paint($("mineGrid"), mine.board, true);
     const lost = FLEET.length - shipsLeft(mine.board);
-    $("mineInfo").innerHTML = `<b>${shipsLeft(mine.board)}</b> of ${FLEET.length} ships afloat` +
-      (lost ? `<br>${lost} sunk` : "");
+    $("mineInfo").innerHTML = `<b>${shipsLeft(mine.board)}</b> of ${FLEET.length} ships afloat` + (lost ? `<br>${lost} sunk` : "");
     if (msg !== undefined) $("status").innerHTML = msg;
     $("passRow").style.display = G.phase === "pass" ? "flex" : "none";
     $("overRow").style.display = over ? "flex" : "none";
   }
-
   function onFire(r, c) {
     if (G.phase !== "aim") return;
-    const foe = opp();
+    const foe = G.players[other(G.turn)];
     if (foe.board.shots[r][c]) return;
     const res = fire(foe.board, r, c);
     flash($("targetGrid"), r, c);
-    if (navigator.vibrate) navigator.vibrate(res.hit ? (res.sunk ? [60, 40, 120] : 50) : 10);
-    let msg = res.sunk ? `💥 You sank the <b>${res.sunk.name}</b>!`
-            : res.hit ? `🔥 Hit at <b>${coord(r, c)}</b>!` : `💧 Miss at ${coord(r, c)}.`;
-    if (!shipsLeft(foe.board)) return endGame(G.turn);
-
+    buzz(res);
+    const msg = res.sunk ? `💥 You sank the <b>${res.sunk.name}</b>!`
+              : res.hit ? `🔥 Hit at <b>${coord(r, c)}</b>!` : `💧 Miss at ${coord(r, c)}.`;
+    if (!shipsLeft(foe.board)) return endBattle(G.turn);
     if (G.mode === "cpu") {
       G.phase = "wait";
       renderBattle(msg + " Computer is aiming...");
@@ -558,14 +687,11 @@
     }
   }
   $("passBtn").onclick = () => {
-    const next = other(G.turn);
-    const nextName = G.players[next].name;
-    const shooter = G.players[G.turn].name;
-    // hide everything while the device changes hands
-    curtain(nextName, `Hand the device to ${nextName}. Don't peek, ${shooter}!`, "Start my turn", () => {
+    const next = other(G.turn), nextName = G.players[next].name, shooter = G.players[G.turn].name;
+    curtain(nextName, COLORS[next], `Hand the device to ${nextName}. Don't peek, ${shooter}!`, "Start my turn", () => {
       G.turn = next;
       G.phase = "aim";
-      const b = me().board;
+      const b = G.players[next].board;
       let news = "";
       if (b.last) {
         const [r, c] = b.last, i = b.shipAt[r][c];
@@ -576,7 +702,6 @@
       renderBattle(news + `Your turn, <b>${nextName}</b>.`);
     });
   };
-
   function cpuTurn() {
     const b = G.players[0].board;
     const [r, c] = G.ai.pick(b);
@@ -586,12 +711,11 @@
     if (res.hit && navigator.vibrate) navigator.vibrate(80);
     const msg = res.sunk ? `Computer sank your <b>${res.sunk.name}</b>!`
               : res.hit ? `Computer hit you at <b>${coord(r, c)}</b>.` : `Computer missed at ${coord(r, c)}.`;
-    if (!shipsLeft(b)) return endGame(1);
+    if (!shipsLeft(b)) return endBattle(1);
     G.phase = "aim";
     renderBattle(msg + " Your turn.");
   }
-
-  function endGame(winner) {
+  function endBattle(winner) {
     G.phase = "over";
     const loserBoard = G.players[other(winner)].board;
     const shots = loserBoard.shots.flat().filter(Boolean).length;
@@ -599,27 +723,126 @@
     const acc = Math.round((hits / shots) * 100);
     let msg;
     if (G.mode === "cpu") {
-      const st = loadStats();
-      winner === 0 ? st.wins++ : st.losses++;
-      saveStats(st);
+      const me = G.players[0].name;
+      record(me, "cpuGames");
+      if (winner === 0) record(me, "cpuWins");
       msg = winner === 0 ? `🏆 <b>Victory!</b> Fleet sunk in ${shots} shots (${acc}% accuracy).`
                          : `<b>Defeat.</b> The computer sank your fleet. Its remaining ships are shown.`;
-      renderBattle(msg);
     } else {
-      // show the winner's view, with the loser's fleet fully revealed
+      G.players.forEach(p => record(p.name, "games"));
+      record(G.players[winner].name, "wins");
       G.turn = winner;
       msg = `🏆 <b>${G.players[winner].name} wins!</b> ${shots} shots, ${acc}% accuracy.`;
-      renderBattle(msg);
     }
+    renderBattle(msg);
     if (navigator.vibrate) navigator.vibrate([100, 60, 100, 60, 200]);
   }
   $("againBtn").onclick = () => {
-    if (G.mode === "cpu") return $("playCpu").onclick();
-    // same two names, Player 2 goes first this time? keep it simple: swap order
-    const [a, b] = [G.players[1].name, G.players[0].name];
-    $("name1").value = a; $("name2").value = b;
-    $("play2p").onclick();
+    if (G.mode === "2p") {           // the other player starts the rematch
+      [savedNames[0], savedNames[1]] = [G.players[1].name, G.players[0].name];
+      store.set("battleship-names", savedNames);
+    }
+    startGame();
   };
+  function buzz(res) { if (navigator.vibrate) navigator.vibrate(res.hit ? (res.sunk ? [60, 40, 120] : 50) : 10); }
+
+  // ================= BATTLE: 3-4 players =================
+  // Everyone watches one screen. No fleets are shown, only shots and sunk ships.
+  // On your turn, fire once at any opponent's waters.
+  function startMulti() {
+    G.phase = "aim";
+    G.turn = 0;
+    G.alive = G.players.map(() => true);
+    G.order = [];                         // elimination order, for the end screen
+    const box = $("multiBoards");
+    box.innerHTML = "";
+    G.players.forEach((p, i) => {
+      const wrap = document.createElement("div");
+      wrap.className = "board-wrap mboard";
+      wrap.innerHTML = `<div class="board-title"><span style="color:${COLORS[i]}">${escapeHtml(p.name)}</span><span class="tag"></span></div>` +
+                       `<div class="grid multi"></div>`;
+      box.appendChild(wrap);
+      p.el = wrap;
+      buildGrid(wrap.querySelector(".grid"), (r, c) => onMultiFire(i, r, c));
+    });
+    show("multi");
+    renderMulti(`Pick any opponent's waters and fire.`);
+  }
+  function renderMulti(msg) {
+    const over = G.phase === "over";
+    const cur = G.players[G.turn];
+    $("multiWho").textContent = over ? "Game over" : `${cur.name}'s turn`;
+    $("multiWho").style.color = over ? "" : COLORS[G.turn];
+    G.players.forEach((p, i) => {
+      const grid = p.el.querySelector(".grid");
+      const armed = !over && G.phase === "aim" && i !== G.turn && G.alive[i];
+      p.el.classList.toggle("armed", armed);
+      p.el.classList.toggle("self", !over && i === G.turn);
+      p.el.classList.toggle("out", !G.alive[i]);
+      p.el.querySelector(".tag").textContent =
+        !G.alive[i] ? "sunk" : (!over && i === G.turn) ? "you" : `${plural(shipsLeft(p.board), "ship")}`;
+      paint(grid, p.board, false, over);
+    });
+    if (msg !== undefined) $("multiStatus").innerHTML = msg;
+    $("multiOverRow").style.display = over ? "flex" : "none";
+  }
+  function onMultiFire(target, r, c) {
+    if (G.phase !== "aim" || target === G.turn || !G.alive[target]) return;
+    const victim = G.players[target], shooter = G.players[G.turn];
+    if (victim.board.shots[r][c]) return;
+    const res = fire(victim.board, r, c);
+    flash(victim.el.querySelector(".grid"), r, c);
+    buzz(res);
+    let msg = res.sunk ? `💥 ${escapeHtml(shooter.name)} sank ${escapeHtml(victim.name)}'s <b>${res.sunk.name}</b>!`
+            : res.hit ? `🔥 ${escapeHtml(shooter.name)} hit ${escapeHtml(victim.name)} at <b>${coord(r, c)}</b>!`
+            : `💧 ${escapeHtml(shooter.name)} missed ${escapeHtml(victim.name)} at ${coord(r, c)}.`;
+    if (!shipsLeft(victim.board)) {
+      G.alive[target] = false;
+      G.order.push(target);
+      msg += ` <b>${escapeHtml(victim.name)} is out!</b>`;
+    }
+    const left = G.alive.filter(Boolean).length;
+    if (left === 1) return endMulti(G.turn, msg);
+    // hand over to the next player still in the game
+    G.phase = "wait";
+    let next = G.turn;
+    do { next = (next + 1) % G.players.length; } while (!G.alive[next]);
+    renderMulti(msg + ` Next: <b style="color:${COLORS[next]}">${escapeHtml(G.players[next].name)}</b>.`);
+    setTimeout(() => { G.turn = next; G.phase = "aim"; renderMulti(); }, 1300);
+  }
+  function endMulti(winner, msg) {
+    G.phase = "over";
+    G.players.forEach(p => record(p.name, "games"));
+    record(G.players[winner].name, "wins");
+    const ranking = [winner, ...G.order.slice().reverse()].map((i, k) =>
+      `${["🥇", "🥈", "🥉", "4."][k]} ${escapeHtml(G.players[i].name)}`).join(" &nbsp; ");
+    renderMulti(`${msg}<br>🏆 <b>${escapeHtml(G.players[winner].name)} wins!</b><br>${ranking}`);
+    if (navigator.vibrate) navigator.vibrate([100, 60, 100, 60, 200]);
+  }
+  $("multiAgainBtn").onclick = () => {
+    // rotate the order so a different player fires first next time
+    const n = G.players.length, names = G.players.map(p => p.name);
+    for (let i = 0; i < n; i++) savedNames[i] = names[(i + 1) % n];
+    store.set("battleship-names", savedNames);
+    startGame();
+  };
+
+  // size the 3-4 player boards to fill the screen in either orientation
+  function onResize() {
+    if (!G || G.mode !== "multi") return;
+    const n = G.players.length;
+    const W = window.innerWidth - 20, H = window.innerHeight - 150;
+    let best = 12;
+    for (let cols = 1; cols <= n; cols++) {
+      const rows = Math.ceil(n / cols);
+      const cw = (W - cols * 30) / (cols * 11.2);
+      const ch = (H - rows * 46) / (rows * 11.2);
+      best = Math.max(best, Math.min(cw, ch));
+    }
+    document.documentElement.style.setProperty("--mc", `${Math.floor(Math.min(best, 40))}px`);
+  }
+  window.addEventListener("resize", onResize);
+  window.addEventListener("orientationchange", () => setTimeout(onResize, 200));
 
   // ================= COMPUTER AI =================
   // easy: random. normal: checkerboard hunt + follow up around hits.
@@ -666,17 +889,8 @@
     };
   }
 
-  // ================= STATS (vs computer) =================
-  function loadStats() {
-    try { return JSON.parse(localStorage.getItem("battleship-stats")) || { wins: 0, losses: 0 }; }
-    catch { return { wins: 0, losses: 0 }; }
-  }
-  function saveStats(s) { try { localStorage.setItem("battleship-stats", JSON.stringify(s)); } catch {} }
-  function showStats() {
-    const s = loadStats();
-    $("stats").textContent = s.wins + s.losses ? `Your record vs computer: ${s.wins} wins, ${s.losses} losses` : "";
-  }
-  showStats();
+  renderMenu();
+  renderLb();
 })();
 </script>
 </body>
