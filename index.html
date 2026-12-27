@@ -18,7 +18,7 @@
     --text: #e8f1f8;
     --muted: #8fb0c9;
     --accent: #ffc94d;
-    --c0: #ffc94d; --c1: #5fd3a6; --c2: #ff8fb1; --c3: #7cc4ff;
+    --c0: #ffc94d; --c1: #5fd3a6; --c2: #ff8fb1; --c3: #7cc4ff; --c4: #c39bff; --c5: #ff9f5a;
     /* portrait: the firing board fills the width */
     --cell: min(calc((100vw - 44px) / 11), calc((100dvh - 330px) / 11), 52px);
     --mini: min(calc(var(--cell) * 0.52), 26px);
@@ -59,6 +59,7 @@
   .menu-card p { margin: 0 0 12px; color: var(--muted); font-size: .86rem; }
   .seg { display: flex; gap: 6px; margin-bottom: 12px; }
   .seg button { flex: 1; background: #23496b; color: var(--text); font-weight: 600; padding: 11px 4px; font-size: .9rem; }
+  .seg-grid { display: grid; grid-template-columns: repeat(3, 1fr); }
   .seg button.on { background: var(--accent); color: #1b1b1b; }
   input[type=text] { width: 100%; background: #0f2a41; border: 1px solid #2a557a; color: var(--text);
     border-radius: 10px; padding: 11px 12px; font-size: 1rem; margin-bottom: 8px; }
@@ -156,6 +157,13 @@
   .tag { font-size: .7rem; padding: 1px 7px; border-radius: 99px; background: #23496b; font-weight: 600; white-space: nowrap; }
   .turn-banner { font-weight: 800; font-size: 1.15rem; }
 
+  /* ---------- zoomed board (3-6 players on small screens) ---------- */
+  #zoom { position: fixed; inset: 0; background: rgba(4, 12, 20, .82); z-index: 20; display: none;
+    flex-direction: column; align-items: center; justify-content: center; padding: 12px; }
+  #zoom.show { display: flex; }
+  #zoom .board-wrap { border: 2px solid rgba(255, 201, 77, .6); }
+  #zoom .hint { color: var(--muted); font-size: .85rem; margin: 10px 0; text-align: center; }
+
   /* ---------- pass-the-device curtain ---------- */
   #curtain { position: fixed; inset: 0; background: #07131f; display: none; z-index: 25;
     flex-direction: column; align-items: center; justify-content: center; padding: 24px; text-align: center; }
@@ -177,11 +185,13 @@
 
   <div class="menu-card">
     <h2>Game mode</h2>
-    <div class="seg" id="modeSeg">
+    <div class="seg seg-grid" id="modeSeg">
       <button data-v="cpu" class="on">🤖 vs CPU</button>
       <button data-v="2">2 Players</button>
       <button data-v="3">3 Players</button>
       <button data-v="4">4 Players</button>
+      <button data-v="5">5 Players</button>
+      <button data-v="6">6 Players</button>
     </div>
     <div id="cpuOpts">
       <div class="seg" id="diffSeg">
@@ -270,6 +280,16 @@
   </div>
 </section>
 
+<!-- ================= ZOOMED BOARD ================= -->
+<div id="zoom">
+  <div class="board-wrap">
+    <div class="board-title"><span id="zoomTitle"></span><span class="tag" id="zoomTag"></span></div>
+    <div class="grid big armed" id="zoomGrid"></div>
+  </div>
+  <div class="hint">Tap a cell to fire</div>
+  <button class="secondary" id="zoomClose">Back to all boards</button>
+</div>
+
 <!-- ================= CURTAIN ================= -->
 <div id="curtain">
   <div class="icon">📱</div>
@@ -289,7 +309,7 @@
     { name: "Submarine", size: 3 },
     { name: "Destroyer", size: 2 },
   ];
-  const COLORS = ["var(--c0)", "var(--c1)", "var(--c2)", "var(--c3)"];
+  const COLORS = ["var(--c0)", "var(--c1)", "var(--c2)", "var(--c3)", "var(--c4)", "var(--c5)"];
   const $ = id => document.getElementById(id);
   const store = {
     get(k, d) { try { const v = JSON.parse(localStorage.getItem(k)); return v ?? d; } catch { return d; } },
@@ -504,7 +524,8 @@
   // ================= MENU =================
   let mode = store.get("battleship-mode", "cpu");
   let difficulty = store.get("battleship-diff", "normal");
-  const savedNames = store.get("battleship-names", ["", "", "", ""]);
+  const savedNames = store.get("battleship-names", []);
+  while (savedNames.length < 6) savedNames.push("");
 
   function segPick(segId, value) {
     document.querySelectorAll(`#${segId} button`).forEach(x => x.classList.toggle("on", x.dataset.v === value));
@@ -763,7 +784,7 @@
                        `<div class="grid multi"></div>`;
       box.appendChild(wrap);
       p.el = wrap;
-      buildGrid(wrap.querySelector(".grid"), (r, c) => onMultiFire(i, r, c));
+      buildGrid(wrap.querySelector(".grid"), (r, c) => smallBoards() ? openZoom(i) : onMultiFire(i, r, c));
     });
     show("multi");
     renderMulti(`Pick any opponent's waters and fire.`);
@@ -810,12 +831,32 @@
     renderMulti(msg + ` Next: <b style="color:${COLORS[next]}">${escapeHtml(G.players[next].name)}</b>.`);
     setTimeout(() => { G.turn = next; G.phase = "aim"; renderMulti(); }, 1300);
   }
+  // on small screens boards are too small to tap a single cell: open the board large instead
+  const smallBoards = () => parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--mc")) < 24;
+  let zoomTarget = null;
+  function openZoom(i) {
+    if (G.phase !== "aim" || i === G.turn || !G.alive[i]) return;
+    zoomTarget = i;
+    const p = G.players[i];
+    $("zoomTitle").innerHTML = `<span style="color:${COLORS[i]}">${escapeHtml(p.name)}</span>'s waters`;
+    $("zoomTag").textContent = plural(shipsLeft(p.board), "ship");
+    buildGrid($("zoomGrid"), (r, c) => {
+      if (p.board.shots[r][c]) return;
+      closeZoom();
+      onMultiFire(zoomTarget, r, c);
+    });
+    paint($("zoomGrid"), p.board, false);
+    $("zoom").classList.add("show");
+  }
+  function closeZoom() { $("zoom").classList.remove("show"); }
+  $("zoomClose").onclick = closeZoom;
+
   function endMulti(winner, msg) {
     G.phase = "over";
     G.players.forEach(p => record(p.name, "games"));
     record(G.players[winner].name, "wins");
     const ranking = [winner, ...G.order.slice().reverse()].map((i, k) =>
-      `${["🥇", "🥈", "🥉", "4."][k]} ${escapeHtml(G.players[i].name)}`).join(" &nbsp; ");
+      `${["🥇", "🥈", "🥉", "4.", "5.", "6."][k]} ${escapeHtml(G.players[i].name)}`).join(" &nbsp; ");
     renderMulti(`${msg}<br>🏆 <b>${escapeHtml(G.players[winner].name)} wins!</b><br>${ranking}`);
     if (navigator.vibrate) navigator.vibrate([100, 60, 100, 60, 200]);
   }
